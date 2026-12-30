@@ -1,0 +1,26 @@
+# Local IDE and build output
+.idea/
+*.iml
+.vscode/
+target/
+out/
+*.class
+*.log
+
+# Personal notes, HTTP client overrides and credentials
+/LEARNING_LOG.md
+.env
+.env.*
+!.env.example
+http-client.private.env.json
+*.private.http
+application-local.properties
+application-local.yml
+application-local.yaml
+*.pem
+*.p12
+*.jks
+
+# Local PostgreSQL volumes
+/pgdata/
+/postgres-data/
