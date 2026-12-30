@@ -124,12 +124,12 @@ The SQL file is a database design. These application behaviors still need implem
 Use a fresh disposable PostgreSQL database with permission to install btree_gist. The checks roll back fixture rows. The race setup commits example data and should run only once per disposable database. Run the files in this order from the project root with a configured psql connection.
 
 ```sh
-psql -X -v ON_ERROR_STOP=1 -d flashbook_test -f db/V1__flashbook.sql
-psql -X -v ON_ERROR_STOP=1 -d flashbook_test -f db/checks.sql
-psql -X -v ON_ERROR_STOP=1 -d flashbook_test -f db/race_fixture.sql
+psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/V1__flashbook.sql
+psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/checks.sql
+psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/race_fixture.sql
 ```
 
-**Session A** in flashbook_test. Leave the transaction open.
+**Session A** in flashbook_lab. Leave the transaction open.
 
 ```sql
 BEGIN;
