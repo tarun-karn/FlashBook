@@ -87,7 +87,11 @@ The [HTTP tests](src/test/java/com/flashbook/catalog/BookingHttpTest.java) creat
 | Pessimistic seat locking | 1 | 99 | 0 | 1 |
 | Optimistic version check | 1 | 99 | 0 | 1 |
 
-These results cover hold correctness under local contention. Requests share the application connection pool. They do not establish production throughput, payment correctness or a latency advantage for either strategy.
+### Compare performance
+
+The [paired benchmark](benchmarks/README.md) compares 100 customers targeting 1, 10 or 100 seats. Two local runs produced 3,552 verified holds and 6,048 expected conflicts across 9,600 measured requests. No duplicate active claims or unexpected errors were observed.
+
+Optimistic locking completed all 16 single-seat bursts sooner than pessimistic locking. The winner's median latency changed direction between runs. The report separates successful holds from total responses and includes p95, p99, per-wave CSV files, query plans and reproduction steps.
 
 **Read the implementation** — [BookingService](src/main/java/com/flashbook/booking/BookingService.java) owns the transaction. [SeatClaims](src/main/java/com/flashbook/booking/SeatClaims.java) orders seats and acquires each inventory row. [RequestReceipts](src/main/java/com/flashbook/shared/RequestReceipts.java) saves the original successful response in the same transaction. [HoldExpiry](src/main/java/com/flashbook/booking/HoldExpiry.java) periodically closes stale groups. A competing request can also reclaim an expired group immediately.
 
@@ -106,7 +110,7 @@ psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/race_fixture.sql
 
 The checks roll back their sample rows. The last command commits a one-time fixture for the [two-session race](DATABASE_DESIGN.md#5-repeat-the-checks). Open two SQL sessions connected to `flashbook_lab` and follow the Session A and Session B steps there.
 
-In the two-connection test, the second transaction waited for A2. Once the first committed, PostgreSQL rejected the conflicting claim with SQLSTATE `23505`. Rolling back the second transaction freed A3. Only A1 and A2 remained claimed. This verifies database behavior for that scenario. Measuring performance under API load is a separate milestone.
+In the two-connection test, the second transaction waited for A2. Once the first committed, PostgreSQL rejected the conflicting claim with SQLSTATE `23505`. Rolling back the second transaction freed A3. Only A1 and A2 remained claimed.
 
 ## How a reservation works
 
@@ -125,6 +129,6 @@ In the two-connection test, the second transaction waited for A2. Once the first
 | [REST API](api/README.md) | Access rules, response codes and retry behavior |
 | [OpenAPI contract](api/openapi.json) · [HTTP examples](api/checkout.http) | Request and response models for the planned service |
 
-## Next milestones
+## Next experiment
 
-- Compare optimistic and pessimistic locking under the same workload. Report conflicts, unexpected errors, throughput and p95 latency alongside the final seat counts.
+Measure sustained traffic with overlapping multi-seat requests and capture database lock waits separately from connection pool wait time.
