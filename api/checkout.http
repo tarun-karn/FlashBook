@@ -1,0 +1,47 @@
+# Design examples for a future local API. Substitute real IDs and tokens before use.
+# Use the same key only for retries. Replace all three keys for a new checkout.
+@base = http://localhost:8080/api/v1
+@token = REPLACE_LOCALLY
+@event = 101
+@booking = 71
+
+### 1. Login with the seeded customer. Copy accessToken to a private environment.
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{"email":"customer@example.invalid","password":"DEMO_PLACEHOLDER"}
+
+### 2. Find a published show. Check salesOpen and use its eventId.
+GET {{base}}/events?page=0&size=20
+Authorization: Bearer {{token}}
+
+### 3. Read current offers. Use the returned seat IDs below.
+GET {{base}}/events/{{event}}/seats?availableOnly=true
+Authorization: Bearer {{token}}
+
+### 4. Expect 201 HELD. Copy bookingId to the booking variable.
+POST {{base}}/bookings
+Authorization: Bearer {{token}}
+Idempotency-Key: demo-hold-001
+Content-Type: application/json
+
+{"eventId":{{event}},"seatIds":[42,43]}
+
+### 5. Repeat step 4 unchanged to see the original response. Changing seats conflicts.
+### 6. Before expiresAt, request payment. Expect 202 with a Location header.
+POST {{base}}/bookings/{{booking}}/payments
+Authorization: Bearer {{token}}
+Idempotency-Key: demo-pay-001
+
+### 7. Poll until confirmed or terminal. Stop polling on a final state.
+GET {{base}}/bookings/{{booking}}
+Authorization: Bearer {{token}}
+
+### 8. Optional full cancellation after confirmation and before start.
+POST {{base}}/bookings/{{booking}}/cancellations
+Authorization: Bearer {{token}}
+Idempotency-Key: demo-cancel-001
+
+### 9. Check the refund outcome.
+GET {{base}}/bookings/{{booking}}
+Authorization: Bearer {{token}}
