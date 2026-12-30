@@ -2,7 +2,9 @@
 
 [OpenAPI contract](openapi.json) · [System design](../SYSTEM_DESIGN.md) · [Example requests](checkout.http)
 
-**Phase 5** — Base URL `http://127.0.0.1:8080/api/v1`. The [demo profile](../README.md#run-the-event-demo) implements the three catalog routes and all admin routes except customer management. It accepts the local demo bearer tokens from `.env`. JWT login, customer management, bookings and payment operations remain design contracts. All example IDs are illustrative. Replace them with IDs from your own demo data.
+**Phase 6** — Base URL `http://127.0.0.1:8080/api/v1`. The [demo profile](../README.md#run-the-event-demo) implements the catalog, admin event and seat management, booking holds, history, detail and customer cancellation. It accepts the local demo bearer tokens from `.env`. JWT login, customer management and payment operations remain design contracts. All example IDs are illustrative. Replace them with IDs from your own demo data.
+
+Run [the hold demo](hold-demo.ps1) after the catalog walkthrough. The same key and seat set in any order return the original 201 receipt, even after expiry. GET the booking to read its current state. A changed payload with a committed key returns 409 KEY_REUSED. Only confirmed bookings support customer cancellation. Integration tests simulate a prior charge for this flow and verify one pending refund on retry.
 
 Trace the [sample requests](catalog-demo.ps1) through the [admin controller](../src/main/java/com/flashbook/catalog/AdminCatalogController.java), [transactional service](../src/main/java/com/flashbook/catalog/CatalogService.java) and [catalog queries](../src/main/java/com/flashbook/catalog/CatalogQueries.java). Cancellation creates refund intents for paid bookings. No money is moved in this phase.
 

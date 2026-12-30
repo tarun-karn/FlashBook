@@ -1,11 +1,12 @@
-# Design examples for a future local API. Substitute real IDs and tokens before use.
+# Phase 6 demo. Use the customer token from .env in a private environment.
+# Login and payment submission are planned for Phase 7. For a runnable flow use hold-demo.ps1.
 # Use the same key only for retries. Replace all three keys for a new checkout.
 @base = http://localhost:8080/api/v1
 @token = REPLACE_LOCALLY
 @event = 101
 @booking = 71
 
-### 1. Login with the seeded customer. Copy accessToken to a private environment.
+### 1. Planned login. Skip in the local demo.
 POST {{base}}/auth/login
 Content-Type: application/json
 
@@ -28,7 +29,7 @@ Content-Type: application/json
 {"eventId":{{event}},"seatIds":[42,43]}
 
 ### 5. Repeat step 4 unchanged to see the original response. Changing seats conflicts.
-### 6. Before expiresAt, request payment. Expect 202 with a Location header.
+### 6. Planned payment. Skip in the local demo.
 POST {{base}}/bookings/{{booking}}/payments
 Authorization: Bearer {{token}}
 Idempotency-Key: demo-pay-001
