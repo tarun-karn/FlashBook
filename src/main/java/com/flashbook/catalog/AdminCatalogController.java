@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
+import java.security.Principal;
 import static com.flashbook.catalog.CatalogDtos.*;
 
 @RestController
@@ -48,8 +49,8 @@ class AdminCatalogController {
     }
 
     @PostMapping("/events")
-    ResponseEntity<EventView> create(@RequestBody @Valid Draft input, @RequestAttribute long adminId) {
-        var event = service.create(input, adminId);
+    ResponseEntity<EventView> create(@RequestBody @Valid Draft input, Principal principal) {
+        var event = service.create(input, Long.parseLong(principal.getName()));
         return ResponseEntity.created(URI.create("/api/v1/admin/events/" + event.eventId())).body(event);
     }
 

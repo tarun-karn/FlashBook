@@ -24,12 +24,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         useMainMethod = SpringBootTest.UseMainMethod.ALWAYS,
         properties = {"spring.datasource.url=${FLASHBOOK_TEST_DB_URL}",
-                "DEMO_ADMIN_TOKEN=test-admin", "DEMO_CUSTOMER_TOKEN=test-customer"})
+                "DEMO_ADMIN_PASSWORD=admin-integration", "DEMO_CUSTOMER_PASSWORD=customer-integration",
+                "flashbook.billing.automatic=false"})
 @ActiveProfiles("demo")
 @EnabledIfEnvironmentVariable(named = "FLASHBOOK_TEST_DB_URL", matches = "jdbc:postgresql:.*")
 class CatalogHttpTest {
-    private static final String ADMIN = "test-admin";
-    private static final String CUSTOMER = "test-customer";
+    private String ADMIN;
+    private String CUSTOMER;
+    @Autowired com.flashbook.identity.Tokens tokens;
     private static final String EVENTS = "/admin/events";
     @Autowired JdbcTemplate db;
     @Value("${local.server.port}") int port;
@@ -40,6 +42,8 @@ class CatalogHttpTest {
 
     @BeforeEach
     void fixture() {
+        ADMIN = tokens.issue(db.queryForObject("SELECT id FROM users WHERE email='admin@flashbook.invalid'",Long.class),"ADMIN").accessToken();
+        CUSTOMER = tokens.issue(db.queryForObject("SELECT id FROM users WHERE email='customer@flashbook.invalid'",Long.class),"CUSTOMER").accessToken();
         hall = db.queryForObject("""
                 INSERT INTO halls(venue_id,name) SELECT id,? FROM venues
                 WHERE name='FlashBook Demo' LIMIT 1 RETURNING id
