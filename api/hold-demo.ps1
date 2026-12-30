@@ -3,9 +3,8 @@ param([int]$Port = 8080)
 
 $ErrorActionPreference = 'Stop'
 $base = "http://127.0.0.1:$Port/api/v1"
-$config = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\.env') | ConvertFrom-StringData
-if (!$config.DEMO_CUSTOMER_TOKEN) { throw 'Set DEMO_CUSTOMER_TOKEN in .env first.' }
-$customer = @{Authorization="Bearer $($config.DEMO_CUSTOMER_TOKEN)"}
+. (Join-Path $PSScriptRoot 'demo-login.ps1')
+$customer = Get-FlashBookHeaders $Port customer
 $events = Invoke-RestMethod -Uri "$base/events?city=Delhi&size=100" -Headers $customer
 $show = $events.items | Where-Object { $_.name -eq 'FlashBook Live' -and $_.salesOpen } | Select-Object -First 1
 if (!$show) { throw 'No open FlashBook Live event. Run api/catalog-demo.ps1 first.' }

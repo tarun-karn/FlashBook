@@ -1,16 +1,15 @@
-# Phase 6 demo. Use the customer token from .env in a private environment.
-# Login and payment submission are planned for Phase 7. For a runnable flow use hold-demo.ps1.
+# Use a private HTTP client environment for customerPassword and token.
+# For an automated flow, run api/payment-demo.ps1 -Cancel.
 # Use the same key only for retries. Replace all three keys for a new checkout.
-@base = http://localhost:8080/api/v1
-@token = REPLACE_LOCALLY
+@base = http://127.0.0.1:8080/api/v1
 @event = 101
 @booking = 71
 
-### 1. Planned login. Skip in the local demo.
+### 1. Save accessToken as token in the private client environment.
 POST {{base}}/auth/login
 Content-Type: application/json
 
-{"email":"customer@example.invalid","password":"DEMO_PLACEHOLDER"}
+{"email":"customer@flashbook.invalid","password":"{{customerPassword}}"}
 
 ### 2. Find a published show. Check salesOpen and use its eventId.
 GET {{base}}/events?page=0&size=20
@@ -29,7 +28,7 @@ Content-Type: application/json
 {"eventId":{{event}},"seatIds":[42,43]}
 
 ### 5. Repeat step 4 unchanged to see the original response. Changing seats conflicts.
-### 6. Planned payment. Skip in the local demo.
+### 6. Expect 202. Repeating with the same key returns the original receipt.
 POST {{base}}/bookings/{{booking}}/payments
 Authorization: Bearer {{token}}
 Idempotency-Key: demo-pay-001
