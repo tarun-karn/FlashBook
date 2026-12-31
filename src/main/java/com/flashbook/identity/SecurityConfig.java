@@ -1,6 +1,7 @@
 package com.flashbook.identity;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import com.flashbook.shared.RequestLog;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,7 +26,6 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 @Configuration
 class SecurityConfig {
@@ -72,7 +72,8 @@ class SecurityConfig {
                 // API clients send bearer headers only. No browser cookie or form authentication.
                 .csrf(c -> c.disable())
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
+                                "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/bookings", "/api/v1/bookings/**").hasRole("CUSTOMER")
@@ -111,7 +112,7 @@ class SecurityConfig {
             response.setContentType("application/problem+json");
             mapper.writeValue(response.getOutputStream(), Map.of("type","urn:flashbook:problem:"+code,
                     "title",status==401 ? "Unauthorized" : "Forbidden","status",status,"code",code,
-                    "detail",detail,"traceId",UUID.randomUUID().toString()));
+                    "detail",detail,"traceId",RequestLog.traceId()));
         }
     }
 }

@@ -2,6 +2,8 @@ package com.flashbook;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -12,6 +14,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.UUID;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,14 +29,44 @@ class PostgresStartupTest {
         assertThat(db.queryForObject("SHOW TIME ZONE", String.class)).isEqualTo("UTC");
     }
 
-    @Test
-    void healthEndpointIsUp(@Value("${local.server.port}") int port) throws Exception {
-        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/actuator/health"))
+    @Value("${local.server.port}") int port;
+
+    private HttpResponse<String> get(String path) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("X-Trace-Id", "client-supplied")
                 .timeout(Duration.ofSeconds(5)).build();
         try (var client = HttpClient.newHttpClient()) {
-            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            assertThat(response.statusCode()).isEqualTo(200);
-            assertThat(response.body()).contains("\"status\":\"UP\"");
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "/liveness", "/readiness"})
+    void healthHidesComponentDetails(String path, @Autowired ObjectMapper json) throws Exception {
+        var response = get("/actuator/health" + path);
+        assertThat(response.statusCode()).isEqualTo(200);
+        var body = json.readTree(response.body());
+        assertThat(body.path("status").asString()).isEqualTo("UP");
+        if (path.isEmpty()) {
+            assertThat(body.propertyNames()).containsExactlyInAnyOrder("status", "groups");
+            assertThat(body.path("groups").values()).extracting(node -> node.asString())
+                    .containsExactlyInAnyOrder("liveness", "readiness");
+        } else {
+            assertThat(body.propertyNames()).containsExactly("status");
+        }
+        UUID.fromString(response.headers().firstValue("X-Trace-Id").orElseThrow());
+    }
+
+    @Test
+    void rejectedRequestsGetDistinctServerIds(@Autowired ObjectMapper json) throws Exception {
+        String previous = null;
+        for (String path : new String[]{"/actuator/env", "/actuator/health/db", "/api/v1/events"}) {
+            var response = get(path);
+            assertThat(response.statusCode()).isEqualTo(401);
+            String id = response.headers().firstValue("X-Trace-Id").orElseThrow();
+            assertThat(UUID.fromString(id).toString()).isNotEqualTo(previous);
+            assertThat(json.readTree(response.body()).path("traceId").asString()).isEqualTo(id);
+            previous = id;
         }
     }
 
