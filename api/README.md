@@ -2,7 +2,9 @@
 
 [OpenAPI contract](openapi.json) · [System design](../SYSTEM_DESIGN.md) · [Example requests](checkout.http)
 
-**Design only.** The planned local base is `http://localhost:8080/api/v1`. Import the JSON into an OpenAPI viewer or Postman. The server comes in a later phase. The schema defines exact required fields, examples and responses. All example IDs are illustrative. Replace them with positive IDs from your own demo data.
+**Phase 5** — Base URL `http://127.0.0.1:8080/api/v1`. The [demo profile](../README.md#run-the-event-demo) implements the three catalog routes and all admin routes except customer management. It accepts the local demo bearer tokens from `.env`. JWT login, customer management, bookings and payment operations remain design contracts. All example IDs are illustrative. Replace them with IDs from your own demo data.
+
+Trace the [sample requests](catalog-demo.ps1) through the [admin controller](../src/main/java/com/flashbook/catalog/AdminCatalogController.java), [transactional service](../src/main/java/com/flashbook/catalog/CatalogService.java) and [catalog queries](../src/main/java/com/flashbook/catalog/CatalogQueries.java). Cancellation creates refund intents for paid bookings. No money is moved in this phase.
 
 ## Route map
 

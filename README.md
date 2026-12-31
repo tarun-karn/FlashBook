@@ -2,7 +2,7 @@
 
 FlashBook is a seat booking backend in development. It tackles a concrete concurrency problem. Two customers try to reserve **A1 + A2** and **A2 + A3** at the same time. One group should get both seats. The other should leave no partial reservation behind.
 
-**Current status** — Spring Boot starts locally, Flyway manages the schema and Actuator exposes a health check. The OpenAPI file describes the planned booking APIs. Checkout, simulated payments and HTTP load tests are still to come.
+**Current status** — The local demo supports event scheduling, inventory, publication, cancellation and seat availability. PostgreSQL arbitrates simultaneous attempts to publish overlapping shows. Customer checkout, payment processing and JWT authentication are still to come.
 
 ## Run locally
 
@@ -17,7 +17,25 @@ mvnw.cmd clean package
 java -jar target\flashbook-0.0.1-SNAPSHOT.jar
 ```
 
-3. Visit [the health endpoint](http://127.0.0.1:8080/actuator/health). Expect HTTP 200 and `{"status":"UP"}`. Stop the server with Ctrl+C. Use `docker compose stop` to pause PostgreSQL while keeping its data.
+3. Visit [the health endpoint](http://127.0.0.1:8080/actuator/health). Expect HTTP 200 with `"status":"UP"`. Stop the server with Ctrl+C before rebuilding the JAR. Use `docker compose stop` to pause PostgreSQL while keeping its data.
+
+## Run the event demo
+
+The default profile leaves the catalog controllers disabled. For local exploration, set two distinct private random values for `DEMO_ADMIN_TOKEN` and `DEMO_CUSTOMER_TOKEN` in the ignored `.env` file. Keep this profile on loopback. These temporary bearer tokens are for development only.
+
+Start the app with the following command instead of the default launch command.
+
+```bat
+java -jar target\flashbook-0.0.1-SNAPSHOT.jar --spring.profiles.active=demo
+```
+
+The demo seeds two accounts, one Delhi venue, two halls and ten physical seats per hall. In a second PowerShell window, run [the catalog walkthrough](api/catalog-demo.ps1) from the project root.
+
+```powershell
+.\api\catalog-demo.ps1
+```
+
+The script reads local tokens without printing them. It creates a draft, assigns two Gold seats and one Silver seat, publishes the show and fetches the seat map as a customer. It reuses the upcoming demo show on subsequent runs. See the [API guide](api/README.md) for the route list.
 
 The local application connects to `127.0.0.1:5433/flashbook`. The container listens on port 5432. The application JVM uses UTC before opening JDBC connections so the database session is independent of the host's local timezone. Keep the venue timezone for presentation.
 
@@ -69,6 +87,6 @@ In the two-connection test, the second transaction waited for A2. Once the first
 
 ## Next milestones
 
-- Implement event publishing and seat availability using the existing schema.
+- Implement atomic seat holds, expiry and idempotent retries.
 - Implement authenticated checkout with Spring Security, JWT and a simulated payment gateway.
 - Compare optimistic and pessimistic locking under the same workload. Report conflicts, unexpected errors, throughput and p95 latency alongside the final seat counts.
