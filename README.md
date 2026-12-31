@@ -2,7 +2,7 @@
 
 FlashBook is a seat booking backend in development. It tackles a concrete concurrency problem. Two customers try to reserve **A1 + A2** and **A2 + A3** at the same time. One group should get both seats. The other should leave no partial reservation behind.
 
-**Current status** — The local demo supports event management, group seat holds, customer history and cancellation of confirmed bookings. Payment processing and JWT authentication are still to come. A hold alone never issues a ticket.
+**Current status** — The local demo supports JWT login, role-based access, event management, concurrent seat holds, simulated payments, cancellation and refunds. The simulator accepts no card details and moves no real money.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ java -jar target\flashbook-0.0.1-SNAPSHOT.jar
 
 ## Run the event demo
 
-The default profile leaves the catalog controllers disabled. For local exploration, set two distinct private random values for `DEMO_ADMIN_TOKEN` and `DEMO_CUSTOMER_TOKEN` in the ignored `.env` file. Keep this profile on loopback. These temporary bearer tokens are for development only.
+The default profile exposes health only. Set distinct random values for `DEMO_ADMIN_PASSWORD` and `DEMO_CUSTOMER_PASSWORD` in the ignored `.env` file. Use 12–72 ASCII letters and digits for each demo password. Old static demo tokens no longer work. Keep this profile on loopback. The demo startup synchronizes password hashes for its two reserved accounts.
 
 Start the app with the following command instead of the default launch command.
 
@@ -44,6 +44,16 @@ The script reads local tokens without printing them. It creates a draft, assigns
 ```
 
 Each run reserves one available seat, retries with the same key and checks that the booking ID and expiry match. The script reads the current booking afterwards. A new run uses a new key, so after three successful runs wait for the seats to expire. Holds last up to five minutes, capped at sales close.
+
+### Log in, pay and refund
+
+With the demo event published and at least one free seat, run the following in PowerShell. Each script signs in automatically and keeps the JWT in memory.
+
+```powershell
+.\api\payment-demo.ps1 -Cancel
+```
+
+The script reserves a seat, submits a payment twice with one key, checks that only one attempt exists, polls until confirmation, cancels and verifies the full refund. Omit `-Cancel` to retain the confirmed ticket. Read [the security and payment walkthrough](api/security-payments.md) for the transaction boundaries and failure scenarios.
 
 The local application connects to `127.0.0.1:5433/flashbook`. The container listens on port 5432. The application JVM uses UTC before opening JDBC connections so the database session is independent of the host's local timezone. Keep the venue timezone for presentation.
 
@@ -70,7 +80,7 @@ mvnw.cmd test -Dtest=BookingHttpTest -Dflashbook.booking.strategy=PESSIMISTIC
 mvnw.cmd test -Dtest=BookingHttpTest -Dflashbook.booking.strategy=OPTIMISTIC
 ```
 
-The [HTTP tests](src/test/java/com/flashbook/catalog/BookingHttpTest.java) create 100 distinct customer records and test-only bearer identities. A barrier releases 100 Java virtual threads targeting the same free seat with different keys. Each run checks the HTTP responses and the committed rows in PostgreSQL.
+The [HTTP tests](src/test/java/com/flashbook/catalog/BookingHttpTest.java) create 100 distinct customer records and issue signed JWTs using the application issuer. A barrier releases 100 Java virtual threads targeting the same free seat with different keys. Each run checks the HTTP responses and the committed rows in PostgreSQL, then submits a simulated payment for the winner.
 
 | Local run on PostgreSQL 17.12 | 201 held | 409 seat unavailable | Other responses | Active claims |
 | --- | ---: | ---: | ---: | ---: |
@@ -117,5 +127,4 @@ In the two-connection test, the second transaction waited for A2. Once the first
 
 ## Next milestones
 
-- Implement authenticated checkout with Spring Security, JWT and a simulated payment gateway.
 - Compare optimistic and pessimistic locking under the same workload. Report conflicts, unexpected errors, throughput and p95 latency alongside the final seat counts.

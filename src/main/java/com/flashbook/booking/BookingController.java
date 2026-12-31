@@ -6,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
+import java.security.Principal;
 import static com.flashbook.booking.BookingDtos.*;
 
 @RestController
@@ -21,27 +22,27 @@ public class BookingController {
     }
 
     @PostMapping
-    ResponseEntity<Booking> hold(@RequestAttribute long customerId,
+    ResponseEntity<Booking> hold(Principal principal,
                                  @RequestHeader(value="Idempotency-Key", required=false) String key,
                                  @RequestBody @Valid Hold input) {
-        Booking result = service.hold(customerId, key, input);
+        Booking result = service.hold(Long.parseLong(principal.getName()), key, input);
         return ResponseEntity.created(URI.create("/api/v1/bookings/" + result.bookingId())).body(result);
     }
 
     @GetMapping("/{id}")
-    Booking get(@RequestAttribute long customerId, @PathVariable long id) {
-        return queries.find(customerId, id);
+    Booking get(Principal principal, @PathVariable long id) {
+        return queries.find(Long.parseLong(principal.getName()), id);
     }
 
     @GetMapping
-    History list(@RequestAttribute long customerId, @RequestParam(defaultValue="0") int page,
+    History list(Principal principal, @RequestParam(defaultValue="0") int page,
                  @RequestParam(defaultValue="20") int size) {
-        return queries.history(customerId, page, size);
+        return queries.history(Long.parseLong(principal.getName()), page, size);
     }
 
     @PostMapping("/{id}/cancellations")
-    Booking cancel(@RequestAttribute long customerId, @PathVariable long id,
+    Booking cancel(Principal principal, @PathVariable long id,
                    @RequestHeader(value="Idempotency-Key", required=false) String key) {
-        return service.cancel(customerId, key, id);
+        return service.cancel(Long.parseLong(principal.getName()), key, id);
     }
 }

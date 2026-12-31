@@ -40,8 +40,8 @@ class PostgresStartupTest {
     void flywayInstalledTheSchemaAndConcurrencyGuards(@Autowired JdbcTemplate db) {
         assertThat(db.queryForObject("""
                 SELECT count(*) FROM flyway_schema_history
-                WHERE version = '1' AND success
-                """, Integer.class)).isEqualTo(1);
+                WHERE version IN ('1','2') AND success
+                """, Integer.class)).isEqualTo(2);
         assertThat(db.queryForObject("""
                 SELECT count(*) FROM pg_indexes
                 WHERE schemaname = current_schema()

@@ -3,12 +3,9 @@ param([int]$Port = 8080)
 
 $ErrorActionPreference = 'Stop'
 $base = "http://127.0.0.1:$Port/api/v1"
-$local = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\.env') | ConvertFrom-StringData
-if (!$local.DEMO_ADMIN_TOKEN -or !$local.DEMO_CUSTOMER_TOKEN) {
-    throw 'Set DEMO_ADMIN_TOKEN and DEMO_CUSTOMER_TOKEN in .env before starting the demo.'
-}
-$admin = @{Authorization = "Bearer $($local.DEMO_ADMIN_TOKEN)"}
-$customer = @{Authorization = "Bearer $($local.DEMO_CUSTOMER_TOKEN)"}
+. (Join-Path $PSScriptRoot 'demo-login.ps1')
+$admin = Get-FlashBookHeaders $Port admin
+$customer = Get-FlashBookHeaders $Port customer
 
 $halls = Invoke-RestMethod -Uri "$base/admin/halls?size=100" -Headers $admin
 $hall = $halls.items | Where-Object { $_.venueName -eq 'FlashBook Demo' } | Select-Object -First 1
