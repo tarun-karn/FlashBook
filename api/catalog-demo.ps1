@@ -17,7 +17,7 @@ if ($ids.Count -lt 3) { throw 'Need three active seats in the demo hall.' }
 # Reuse the existing demo on subsequent runs.
 $name = 'FlashBook Live'
 $events = Invoke-RestMethod -Uri "$base/events?city=Delhi&size=100" -Headers $customer
-$event = $events.items | Where-Object { $_.name -eq $name -and $_.hallId -eq $hall.hallId } | Select-Object -First 1
+$event = $events.items | Where-Object { $_.name -eq $name -and $_.hallId -eq $hall.hallId -and $_.salesOpen } | Select-Object -First 1
 if (!$event) {
     $now = [DateTime]::UtcNow
     $body = @{

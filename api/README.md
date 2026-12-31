@@ -1,8 +1,8 @@
-# FlashBook API | Phase 3
+# FlashBook API
 
 [OpenAPI contract](openapi.json) · [System design](../SYSTEM_DESIGN.md) · [Example requests](checkout.http)
 
-**Phase 7** — Base URL `http://127.0.0.1:8080/api/v1`. The [demo profile](../README.md#run-the-event-demo) implements all 23 operations below. Use [JWT login and simulated checkout](security-payments.md). All example IDs are illustrative. Replace them with IDs from your own demo data.
+Use `http://127.0.0.1:8081/api/v1` with [Docker Compose](../README.md#run-the-container-demo) or `http://127.0.0.1:8080/api/v1` with the [host demo](../README.md#run-the-event-demo). Start with [JWT login and simulated checkout](security-payments.md). Replace example IDs with IDs from your demo data.
 
 Run [the hold demo](hold-demo.ps1) after the catalog walkthrough. The same key and seat set in any order return the original 201 receipt, even after expiry. GET the booking to read its current state. A changed payload with a committed key returns 409 KEY_REUSED. Only confirmed bookings support customer cancellation. The [payment demo](payment-demo.ps1) exercises charge retries and optional cancellation with a full refund.
 

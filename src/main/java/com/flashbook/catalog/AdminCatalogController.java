@@ -1,6 +1,7 @@
 package com.flashbook.catalog;
 
 import jakarta.validation.Valid;
+import com.flashbook.shared.ApiException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -75,12 +76,14 @@ class AdminCatalogController {
     }
 
     @PutMapping("/events/{id}/publication")
-    EventView publish(@PathVariable long id) {
+    EventView publish(@PathVariable long id, @RequestBody(required=false) byte[] body) {
+        if (body != null && body.length > 0) throw ApiException.invalid("Publication requires no request body.");
         return service.publish(id);
     }
 
     @PutMapping("/events/{id}/cancellation")
-    EventView cancel(@PathVariable long id) {
+    EventView cancel(@PathVariable long id, @RequestBody(required=false) byte[] body) {
+        if (body != null && body.length > 0) throw ApiException.invalid("Cancellation requires no request body.");
         return service.cancel(id);
     }
 }
