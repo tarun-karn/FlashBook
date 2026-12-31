@@ -4,6 +4,21 @@ FlashBook is a seat booking backend in development. It tackles a concrete concur
 
 **Current status** — The local demo supports JWT login, role-based access, event management, concurrent seat holds, simulated payments, cancellation and refunds. The simulator accepts no card details and moves no real money.
 
+## Run the container demo
+
+Use Docker Compose with Linux containers and JDK 21 or 25. For a new checkout, copy `.env.example` to `.env`. Set a unique `DB_PASSWORD` and two distinct demo passwords of 12–72 ASCII letters and digits each. Keep existing database credentials if a volume already exists. Run these commands from the repository root in PowerShell.
+
+```powershell
+.\mvnw.cmd -B -ntp package
+docker compose --profile app up -d --build --wait --wait-timeout 120
+docker compose --profile app ps
+Invoke-RestMethod http://127.0.0.1:8081/actuator/health/readiness
+```
+
+The [Dockerfile](Dockerfile) packages the JAR from `target`. Repeat both build steps after source changes. The optional Compose profile starts the demo on loopback port 8081 and uses the same development database as the host workflow below. Use one demo instance at a time. Each instance signs JWTs with its own process-local key. Log in again after a restart.
+
+Run `.\api\smoke.ps1 -Port 8081` in PowerShell 7 for a read-only walkthrough of login, access control and logging. The catalog, hold and payment scripts below accept `-Port 8081` for the container. Use `docker compose --profile app stop` to pause both services while preserving their data. See [operations and delivery](OPERATIONS.md) for the pipeline, logs and outage test.
+
 ## Run locally
 
 Use JDK 21 or 25 and Docker Compose with Linux containers. The Maven Wrapper downloads Maven and project dependencies on first use. Run the following from the project root in Windows CMD. On macOS or Linux use `./mvnw` instead of `mvnw.cmd`.
@@ -126,6 +141,7 @@ In the two-connection test, the second transaction waited for A2. Once the first
 | [Requirements](REQUIREMENTS.md) | Customer journeys, business rules and 12 acceptance scenarios |
 | [Database design](DATABASE_DESIGN.md) | ER diagram, constraints, expiry and the concurrency experiment |
 | [System design](SYSTEM_DESIGN.md) | Transaction boundaries, payment recovery and locking strategies |
+| [Operations](OPERATIONS.md) | Docker, request tracing, probes and GitHub Actions delivery |
 | [REST API](api/README.md) | Access rules, response codes and retry behavior |
 | [OpenAPI contract](api/openapi.json) · [HTTP examples](api/checkout.http) | Request and response models for the planned service |
 
