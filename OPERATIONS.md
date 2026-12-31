@@ -39,6 +39,8 @@ The runtime runs as UID 10001 with a read-only root filesystem, writable tempora
 3. Docker packages the verified JAR in a pinned Java runtime. The health and authentication checks must pass. The runtime digest in the Dockerfile needs periodic review when Java updates are released.
 4. Only a successful push to `main` hands the tested image archive to a second job with package write access. This job loads the same image and publishes `ghcr.io/tarun-karn/flashbook:sha-<full-commit-sha>`. The package must permit GitHub Actions to write it. Pull requests and feature branches only verify. The pipeline stops at continuous delivery to the registry. No server deployment is configured.
 
+The Actions run retains the verified image archive for seven days. If the registry refuses a release, inspect package access for this repository. The delivery job checks the image source label and publishes the runtime platform exercised by the smoke test. For an offline check, download the verified-image artifact from the run, extract it and run `docker image load -i flashbook.tar.gz` before `docker compose --profile app up -d --no-build --wait`.
+
 ### Try a delivered build locally
 
 After a successful main-branch delivery, use the full tag printed in the workflow summary. Authenticate to GHCR first if the package is private. The example below uses PowerShell and the existing local demo environment.

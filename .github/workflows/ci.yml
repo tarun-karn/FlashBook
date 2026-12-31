@@ -57,7 +57,7 @@ jobs:
         with:
           name: verified-image
           path: flashbook.tar.gz
-          retention-days: 1
+          retention-days: 7
           compression-level: 0
           if-no-files-found: error
       - name: Show container state on failure
@@ -84,8 +84,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           docker image load -i flashbook.tar.gz
+          platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' flashbook:local)
+          source=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.source"}}' flashbook:local)
+          test "$source" = "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-$GITHUB_SHA"
           docker tag flashbook:local "$image"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$image"
+          # Deliver only the platform tested on this runner, with its repository label.
+          docker image push --platform "$platform" "$image"
           echo "Published $image" >> "$GITHUB_STEP_SUMMARY"
