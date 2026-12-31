@@ -1,6 +1,7 @@
 package com.flashbook.booking;
 
 import jakarta.validation.Valid;
+import com.flashbook.shared.ApiException;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -42,7 +43,9 @@ public class BookingController {
 
     @PostMapping("/{id}/cancellations")
     Booking cancel(Principal principal, @PathVariable long id,
-                   @RequestHeader(value="Idempotency-Key", required=false) String key) {
+                   @RequestHeader(value="Idempotency-Key", required=false) String key,
+                   @RequestBody(required=false) byte[] body) {
+        if (body != null && body.length > 0) throw ApiException.invalid("Cancellation requires no request body.");
         return service.cancel(Long.parseLong(principal.getName()), key, id);
     }
 }

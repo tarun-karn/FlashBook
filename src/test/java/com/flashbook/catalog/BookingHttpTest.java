@@ -10,6 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import com.flashbook.identity.Tokens;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -347,6 +348,54 @@ class BookingHttpTest {
     }
 
     @Test
+    void cancellingWhilePaymentCommitsStillQueuesOneRefund(@Autowired TransactionTemplate tx) throws Exception {
+        long id = hold(0,"race-hold",a).expect(201).get("bookingId").asLong();
+        call(0,"/"+id+"/payments","race-pay","").expect(202);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Result> cancellation = tx.execute(status -> {
+                // Delay settlement commit until the cancellation statement is waiting on our row.
+                billing.tick();
+                assertThat(db.queryForObject("SELECT status FROM bookings WHERE id=?",String.class,id))
+                        .isEqualTo("CONFIRMED");
+                var waiting = executor.submit(() -> account("PUT","admin/events/"+event+"/cancellation",adminToken,""));
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+                while (!db.queryForObject("""
+                        SELECT EXISTS (SELECT FROM pg_stat_activity
+                        WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))
+                        """, Boolean.class)) {
+                    if (waiting.isDone() || System.nanoTime() >= deadline) {
+                        throw new AssertionError("Cancellation did not wait for settlement");
+                    }
+                    java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+                }
+                return waiting;
+            });
+            cancellation.get(10,TimeUnit.SECONDS).expect(200);
+        }
+        var booking = call(0,"/"+id,null,null).expect(200);
+        assertThat(booking.path("status").asString()).isEqualTo("CANCELLED");
+        assertThat(booking.path("refunds").size()).isOne();
+        assertThat(booking.path("refunds").get(0).path("reason").asString()).isEqualTo("EVENT");
+        billing.tick();
+        assertThat(call(0,"/"+id,null,null).expect(200).path("refunds").get(0).path("status").asString())
+                .isEqualTo("SUCCEEDED");
+    }
+
+    @Test
+    void malformedPurchaseCommandsLeaveStateAndKeysUntouched() throws Exception {
+        call(0,"","hold","{\"eventId\":"+event+",\"seatIds\":["+a+".5]}").expect(400);
+        call(0,"","hold","{\"eventId\":"+event+",\"seatIds\":[\""+a+"\"]}").expect(400);
+        call(0,"","hold","{\"eventId\":"+event+",\"seatIds\":["+a+"],\"seatIds\":["+b+"]}").expect(400);
+        long id = hold(0,"hold",a,b).expect(201).get("bookingId").asLong();
+        call(0,"/"+id+"/payments","pay","").expect(202);
+        billing.tick();
+        String path = "/"+id+"/cancellations";
+        call(0,path,"cancel","{\"seatIds\":["+a+"]}").expect(400);
+        assertThat(call(0,"/"+id,null,null).expect(200).get("status").asString()).isEqualTo("CONFIRMED");
+        call(0,path,"cancel","").expect(200);
+    }
+
+    @Test
     void cancelledShowRetriesFailedRefundWithoutReopeningTicket() throws Exception {
         long id=hold(0,"reservation",a).expect(201).get("bookingId").asLong();
         call(0,"/"+id+"/payments","pay","").expect(202);
@@ -387,6 +436,7 @@ class BookingHttpTest {
     void blockRevokesBuyingWithExistingJwtButPreservesPurchasedTickets() throws Exception {
         long customer=customers.getFirst();
         String path="admin/customers/"+customer+"/block";
+        account("PUT",path,adminToken,"{\"blocked\":1}").expect(400);
         long paid=hold(0,"paid",a).expect(201).get("bookingId").asLong();
         call(0,"/"+paid+"/payments","pay","").expect(202);
         billing.tick();

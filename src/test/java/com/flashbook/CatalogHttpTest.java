@@ -126,6 +126,7 @@ class CatalogHttpTest {
         request(CUSTOMER,"GET","/events?size=101",null,400);
         request(ADMIN,"GET","/admin/halls",null,200);
         request(ADMIN,"GET","/admin/halls/"+hall+"/seats",null,200);
+        request(ADMIN,"PUT","/admin/seats/"+seat+"/condition","{\"status\":1}",400);
     }
 
     @Test
@@ -147,6 +148,8 @@ class CatalogHttpTest {
     void protectsPublishedScheduleAndSeatAvailability() throws Exception {
         long id = publish();
         var path = EVENTS+"/"+id;
+        request(ADMIN,"PUT",path+"/publication","{}",400);
+        request(ADMIN,"PUT",path+"/cancellation","{\"refund\":false}",400);
         request(ADMIN,"PUT",path+"/publication",null,200);
         request(ADMIN,"PUT",path,draft(),409);
         request(ADMIN,"PUT",path+"/inventory",inventory(second),409);

@@ -112,18 +112,24 @@ class CatalogService {
 
     EventView cancel(long id) {
         Event event = lock(id);
-        if (event.status() == Status.CANCELLED) return read.event(id, false);
-        event.cancel(now());
-        events.flush();
-        // Closing each booking fires the V1 trigger that releases its entire seat group.
-        db.sql("""
-                WITH closed AS (
+        if (event.status() != Status.CANCELLED) {
+            event.cancel(now());
+            events.flush();
+            // Closing each booking fires the V1 trigger that releases its entire seat group.
+            db.sql("""
                     UPDATE bookings SET status='CANCELLED',closed_at=clock_timestamp(),close_reason='EVENT'
-                    WHERE event_id=? AND status IN ('HELD','CONFIRMED') RETURNING id
-                )
+                    WHERE event_id=? AND status IN ('HELD','CONFIRMED')
+                    """).param(id).update();
+        }
+        // A settlement may have committed while the UPDATE waited on a booking.
+        // READ COMMITTED gives this second statement a fresh payment snapshot.
+        // Repeating cancellation can also repair a previously missed refund.
+        db.sql("""
                 INSERT INTO refunds(payment_id,refund_ref,reason)
-                SELECT p.id,gen_random_uuid(),'EVENT' FROM payments p JOIN closed c ON c.id=p.booking_id
-                WHERE p.status='SUCCEEDED' ON CONFLICT (payment_id) DO NOTHING
+                SELECT p.id,gen_random_uuid(),'EVENT' FROM payments p JOIN bookings b ON b.id=p.booking_id
+                WHERE b.event_id=? AND b.status='CANCELLED' AND b.close_reason='EVENT'
+                  AND p.status='SUCCEEDED' AND NOT EXISTS (SELECT FROM refunds r WHERE r.payment_id=p.id)
+                ON CONFLICT (payment_id) DO NOTHING
                 """).param(id).update();
         return read.event(id, false);
     }

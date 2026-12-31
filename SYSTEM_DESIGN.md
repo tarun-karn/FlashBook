@@ -102,12 +102,16 @@ Lock shared resources in the same order everywhere when applicable. User → eve
 | Action | Atomic effect | Concurrent payment |
 | --- | --- | --- |
 | Customer cancellation | Lock owner and event, require owned CONFIRMED group before startsAt. Close group and insert refund intent together. | If still pending, reject cancellation of an unconfirmed group. |
-| Event cancellation | Lock event exclusively, stop sales, close all holds and paid groups, insert owed refunds. Repeated cancellation is a no-op. | If payment wins first, cancellation refunds it. If cancellation wins, late success is refunded. |
+| Event cancellation | Lock event exclusively, stop sales, close holds and paid groups, then insert owed refunds. Repeating the request checks for missing refunds without duplicating existing ones. | If payment wins first, cancellation refunds it. If cancellation wins, late success is refunded. |
 | Customer block | Lock customer exclusively, release whole unpaid groups. Preserve paid tickets and history. | Any later successful charge for a closed group gets a refund. |
 | Physical seat maintenance | Lock physical seat exclusively, close affected unpaid groups. Derive admin review from confirmed lines referencing unusable seats. | A confirmed ticket stays visible for manual resolution. |
 | Expiry sweep | Lock due booking headers in small ordered batches, skip busy rows and recheck HELD and deadline before closing. | A stale worker cannot expire a confirmed group. |
 
 For this demo, an event cancellation is one database transaction. For stadium-scale cancellation, stop sales immediately and use restartable batches with durable progress. That would require a new migration and explicit progress semantics.
+
+### Why closing bookings and finding payments use separate statements
+
+The [regression test](src/test/java/com/flashbook/catalog/BookingHttpTest.java) holds a payment settlement open until PostgreSQL reports that event cancellation is waiting for its booking lock. Then it allows settlement to commit. A single statement joining the updated bookings to payments saw the earlier pending payment in this race and queued zero refunds. [CatalogService](src/main/java/com/flashbook/catalog/CatalogService.java) now closes the bookings first. Under READ COMMITTED, the following statement sees the successful payment. Both statements commit together, and the unique payment ID on refunds guards retries. The test checks for one event refund and follows it through simulated settlement.
 
 ## 4. Retry contract
 
