@@ -1,9 +1,12 @@
 # Use a private HTTP client environment for customerPassword and token.
-# For an automated flow, run api/payment-demo.ps1 -Cancel.
+# For the automated Compose flow, run api/payment-demo.ps1 -Port 8081 -Cancel.
+# Use port 8080 for the host demo. Replace event, seat and booking IDs as you go.
 # Use the same key only for retries. Replace all three keys for a new checkout.
-@base = http://127.0.0.1:8080/api/v1
-@event = 101
-@booking = 71
+@base = http://127.0.0.1:8081/api/v1
+@event = 1
+@seat1 = 2
+@seat2 = 3
+@booking = 3
 
 ### 1. Save accessToken as token in the private client environment.
 POST {{base}}/auth/login
@@ -25,7 +28,7 @@ Authorization: Bearer {{token}}
 Idempotency-Key: demo-hold-001
 Content-Type: application/json
 
-{"eventId":{{event}},"seatIds":[42,43]}
+{"eventId":{{event}},"seatIds":[{{seat1}},{{seat2}}]}
 
 ### 5. Repeat step 4 unchanged to see the original response. Changing seats conflicts.
 ### 6. Expect 202. Repeating with the same key returns the original receipt.

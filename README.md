@@ -1,150 +1,149 @@
 # FlashBook
 
-FlashBook is a seat booking backend in development. It tackles a concrete concurrency problem. Two customers try to reserve **A1 + A2** and **A2 + A3** at the same time. One group should get both seats. The other should leave no partial reservation behind.
+[![Build and delivery](https://github.com/tarun-karn/FlashBook/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/tarun-karn/FlashBook/actions/workflows/ci.yml) &nbsp; **Java 21 · Spring Boot · PostgreSQL 17 · Docker**
 
-**Current status** — The local demo supports JWT login, role-based access, event management, concurrent seat holds, simulated payments, cancellation and refunds. The simulator accepts no card details and moves no real money.
+FlashBook is a REST backend for reserved-seat ticket sales. If two customers request **A1 + A2** and **A2 + A3** at the same time, only one group can win. The other customer gets a conflict, and the uncontested seat stays free.
+
+**9,600 measured requests · 3,552 holds · 6,048 expected conflicts · 0 duplicate active claims observed** in two local benchmark runs with 100 concurrent clients.
+
+[Architecture](#architecture) · [Benchmark results](#benchmark-results) · [Run the demo](#run-the-container-demo) · [API examples](#api-examples) · [OpenAPI](api/openapi.json)
+
+## Architecture
+
+![A single Spring Boot app routes authenticated requests to catalog, booking and payment modules. PostgreSQL stores inventory, receipts and billing work. A worker processes charges and refunds through a local simulator.](docs/architecture.svg)
+
+FlashBook runs as one Spring Boot application. Spring Data JPA manages the event lifecycle. The booking path uses explicit SQL through Spring JDBC so the lock order, version checks and rollback boundaries are visible in code.
+
+| Failure case | How FlashBook handles it |
+| --- | --- |
+| Two groups want the same seat | [SeatClaims](src/main/java/com/flashbook/booking/SeatClaims.java) processes seats in ID order. A [partial unique index](db/V1__flashbook.sql) allows one unreleased claim per event and seat. A conflict rolls back the whole group. |
+| A successful response gets lost | [RequestReceipts](src/main/java/com/flashbook/shared/RequestReceipts.java) commits the response with the business changes. A retry with the same customer, operation, key and input returns that receipt. |
+| A hold expires before cleanup runs | [BookingService](src/main/java/com/flashbook/booking/BookingService.java) caps holds at five minutes or the sales deadline. A competing request can reclaim an expired group immediately. Database locks end at commit. |
+| An event is cancelled as a payment commits | [CatalogService](src/main/java/com/flashbook/catalog/CatalogService.java) closes bookings, then reads payments in a second statement within the same transaction. This catches a settlement that committed while cancellation was waiting. [Regression test](src/test/java/com/flashbook/catalog/BookingHttpTest.java) |
+
+### What happens if a charge succeeds after expiry?
+
+```mermaid
+sequenceDiagram
+    participant A as Customer A
+    participant API as Booking API
+    participant DB as PostgreSQL
+    participant W as Billing worker
+    participant B as Customer B
+    A->>API: Pay for a live hold on A2
+    API->>DB: Commit pending payment
+    API-->>A: 202 Accepted
+    Note over DB,W: Charge result is still unknown when A's hold expires
+    B->>API: Request A2
+    API->>DB: Close expired hold and reserve A2 for B
+    API-->>B: 201 Held
+    W->>W: Recover successful charge from simulator
+    W->>DB: Record success and queue one refund for A
+    Note over DB,B: B keeps the seat
+```
+
+The [billing worker](src/main/java/com/flashbook/billing/BillingWorker.java) leases pending work with `SKIP LOCKED`. The simulator records its outcome separately, so a retried attempt can recover a lost reply. The demo accepts no card details and moves no money.
+
+## Benchmark results
+
+Two local runs exercised the real `POST /api/v1/bookings` endpoint with signed JWTs, PostgreSQL 17.12 and a ten-connection pool. Each strategy ran eight measured rounds per workload in each run. Each round started with free inventory and 100 distinct customers.
+
+![In 16 rounds for one seat, optimistic locking finished each burst sooner. With 100 different seats, pessimistic and optimistic rates were 182.7 and 199.0 holds per second in run one, then 211.3 and 230.3 in run two.](benchmarks/results.svg)
+
+| Seats targeted by 100 customers | Holds / conflicts per round | Pessimistic p95, runs 1 / 2 | Optimistic p95, runs 1 / 2 |
+| --- | ---: | ---: | ---: |
+| 1 shared seat | 1 / 99 | 1,041 / 769 ms | 783 / 640 ms |
+| 10 seats, 10 customers each | 10 / 90 | 535 / 325 ms | 582 / 309 ms |
+| 100 distinct seats | 100 / 0 | 621 / 473 ms | 502 / 424 ms |
+
+**Why keep pessimistic locking as the default?** Optimistic locking finished all 16 single-seat bursts sooner, but 99 of each 100 replies were rejections. The winning customer's median latency favored a different strategy in each run. The p95 columns include all responses. Sustained traffic and overlapping multi-seat groups still need performance testing before changing the default.
+
+[Method and limitations](benchmarks/README.md) · [Run 1 CSV](benchmarks/run-1.csv) · [Run 2 CSV](benchmarks/run-2.csv) · [Graph generator](benchmarks/render.mjs)
 
 ## Run the container demo
 
-Use Docker Compose with Linux containers and JDK 21 or 25. For a new checkout, copy `.env.example` to `.env`. Set a unique `DB_PASSWORD` and two distinct demo passwords of 12–72 ASCII letters and digits each. Keep existing database credentials if a volume already exists. Run these commands from the repository root in PowerShell.
+Use JDK 21 or 25, Docker Compose with Linux containers and PowerShell 7 for the walkthrough. From a fresh checkout, copy [`.env.example`](.env.example) to `.env`. Set `DB_PASSWORD`, `DEMO_ADMIN_PASSWORD` and `DEMO_CUSTOMER_PASSWORD` to three different random alphanumeric strings of 12–72 characters. Keep the original database password if you already have a volume.
 
 ```powershell
 .\mvnw.cmd -B -ntp package
 docker compose --profile app up -d --build --wait --wait-timeout 120
-docker compose --profile app ps
-Invoke-RestMethod http://127.0.0.1:8081/actuator/health/readiness
+.\api\smoke.ps1 -Port 8081
+.\api\catalog-demo.ps1 -Port 8081
+.\api\payment-demo.ps1 -Port 8081 -Cancel
 ```
 
-The [Dockerfile](Dockerfile) packages the JAR from `target`. Repeat both build steps after source changes. The optional Compose profile starts the demo on loopback port 8081 and uses the same development database as the host workflow below. Use one demo instance at a time. Each instance signs JWTs with its own process-local key. Log in again after a restart.
+The scripts check authentication and health, publish a show, reserve a seat, retry a payment with the same key and verify a full refund. Expect **HELD → CONFIRMED → CANCELLED** and a single **SUCCEEDED** refund. To replay just a seat hold, run `.\api\hold-demo.ps1 -Port 8081`.
 
-Run `.\api\smoke.ps1 -Port 8081` in PowerShell 7 for a read-only walkthrough of login, access control and logging. The catalog, hold and payment scripts below accept `-Port 8081` for the container. Use `docker compose --profile app stop` to pause both services while preserving their data. See [operations and delivery](OPERATIONS.md) for the pipeline, logs and outage test.
+The demo binds to [localhost:8081](http://127.0.0.1:8081/actuator/health/readiness). Restarting the app invalidates its demo JWTs. Run `docker compose --profile app stop` to pause both containers and preserve the database. [Host setup and integration tests](DEVELOPMENT.md)
 
-## Run locally
+## API examples
 
-Use JDK 21 or 25 and Docker Compose with Linux containers. The Maven Wrapper downloads Maven and project dependencies on first use. Run the following from the project root in Windows CMD. On macOS or Linux use `./mvnw` instead of `mvnw.cmd`.
+The [HTTP walkthrough](api/checkout.http) covers all nine steps from login to refund. Store the password and token in a private client environment. These examples show abbreviated responses from a local demo. IDs vary by database.
 
-1. For a new checkout, copy `.env.example` to `.env` and set a unique local `DB_PASSWORD` using letters and digits. If you already have a configured volume, keep its original credentials. Never commit `.env`.
-2. Start PostgreSQL and build the application.
+<details>
+<summary>Sign in and find available seats</summary>
 
-```bat
-docker compose up -d --wait
-mvnw.cmd clean package
-java -jar target\flashbook-0.0.1-SNAPSHOT.jar
+```http
+POST /api/v1/auth/login HTTP/1.1
+Host: 127.0.0.1:8081
+Content-Type: application/json
+
+{"email":"customer@flashbook.invalid","password":"{{customerPassword}}"}
 ```
 
-3. Visit [the health endpoint](http://127.0.0.1:8080/actuator/health). Expect HTTP 200 with `"status":"UP"`. Stop the server with Ctrl+C before rebuilding the JAR. Use `docker compose stop` to pause PostgreSQL while keeping its data.
+Save the returned `accessToken` as `token`. With the bearer header below, call `GET /api/v1/events` and choose an event with `salesOpen: true`. Use `GET /api/v1/events/{id}/seats?availableOnly=true` to select two seat IDs.
 
-## Run the event demo
+</details>
 
-The default profile exposes health only. Set distinct random values for `DEMO_ADMIN_PASSWORD` and `DEMO_CUSTOMER_PASSWORD` in the ignored `.env` file. Use 12–72 ASCII letters and digits for each demo password. Old static demo tokens no longer work. Keep this profile on loopback. The demo startup synchronizes password hashes for its two reserved accounts.
+**1. Hold two seats atomically**
 
-Start the app with the following command instead of the default launch command.
+```http
+POST /api/v1/bookings HTTP/1.1
+Host: 127.0.0.1:8081
+Authorization: Bearer {{token}}
+Idempotency-Key: hold-7f38
+Content-Type: application/json
 
-```bat
-java -jar target\flashbook-0.0.1-SNAPSHOT.jar --spring.profiles.active=demo
+{"eventId":1,"seatIds":[2,3]}
 ```
 
-The demo seeds two accounts, one Delhi venue, two halls and ten physical seats per hall. In a second PowerShell window, run [the catalog walkthrough](api/catalog-demo.ps1) from the project root.
+A successful request returns `201 Created`. FlashBook calculates the price from the event inventory. Amounts are in INR paise.
 
-```powershell
-.\api\catalog-demo.ps1
+```json
+{"bookingId":3,"eventId":1,"status":"HELD","totalPaise":80000}
 ```
 
-The script reads local tokens without printing them. It creates a draft, assigns two Gold seats and one Silver seat, publishes the show and fetches the seat map as a customer. It reuses the upcoming demo show on subsequent runs. See the [API guide](api/README.md) for the route list.
+If either seat is taken, the API returns `409 SEAT_UNAVAILABLE` and leaves no partial reservation. Retrying the original request with its key replays the original receipt. Changing the seat set with a committed key returns `409 KEY_REUSED`.
 
-### Reserve one seat and replay the same request
+**2. Request payment and read the final state**
 
-```powershell
-.\api\hold-demo.ps1
+```http
+POST /api/v1/bookings/3/payments HTTP/1.1
+Host: 127.0.0.1:8081
+Authorization: Bearer {{token}}
+Idempotency-Key: pay-847b
 ```
 
-Each run reserves one available seat, retries with the same key and checks that the booking ID and expiry match. The script reads the current booking afterwards. A new run uses a new key, so after three successful runs wait for the seats to expire. Holds last up to five minutes, capped at sales close.
+`202 Accepted` means the payment is queued. Keep the same payment key for a retry. Read the booking to check settlement.
 
-### Log in, pay and refund
-
-With the demo event published and at least one free seat, run the following in PowerShell. Each script signs in automatically and keeps the JWT in memory.
-
-```powershell
-.\api\payment-demo.ps1 -Cancel
+```http
+GET /api/v1/bookings/3 HTTP/1.1
+Host: 127.0.0.1:8081
+Authorization: Bearer {{token}}
 ```
 
-The script reserves a seat, submits a payment twice with one key, checks that only one attempt exists, polls until confirmation, cancels and verifies the full refund. Omit `-Cancel` to retain the confirmed ticket. Read [the security and payment walkthrough](api/security-payments.md) for the transaction boundaries and failure scenarios.
-
-The local application connects to `127.0.0.1:5433/flashbook`. The container listens on port 5432. The application JVM uses UTC before opening JDBC connections so the database session is independent of the host's local timezone. Keep the venue timezone for presentation.
-
-Maven copies only versioned SQL files from `db/` to the JAR's `db/migration` directory. Flyway records successful migrations in `flyway_schema_history`. For a new schema change add a new versioned file such as `db/V2__add_example.sql` and leave V1 intact. Hibernate is set to validate mappings as entities are added.
-
-## Run integration tests
-
-The default build checks migration packaging. To run the PostgreSQL and HTTP startup checks, create a separate empty database once in the local container and pass its URL in your test shell. The commands below assume the default DB user and port.
-
-```bat
-docker compose exec -T postgres createdb -U flashbook flashbook_test
-set "FLASHBOOK_TEST_DB_URL=jdbc:postgresql://127.0.0.1:5433/flashbook_test"
-mvnw.cmd test
+```json
+{
+  "bookingId": 3,
+  "status": "CONFIRMED",
+  "payments": [{"paymentId": 2, "status": "SUCCEEDED", "amountPaise": 80000}]
+}
 ```
 
-The integration tests start the real application on a random port and check the migration record, seat and schedule indexes, UTC session and HTTP health. The separate SQL exercise below uses a different database to avoid mixing manual scripts with Flyway.
+Only a confirmed booking is a ticket. Before the event starts, the owner can send `POST /api/v1/bookings/3/cancellations` with a fresh idempotency key and an empty body. Seats are released immediately while the refund settles asynchronously.
 
-### Reproduce the HTTP race
+## Verification and delivery
 
-With the test database URL set in the same CMD window, run each strategy separately.
+[GitHub Actions](.github/workflows/ci.yml) runs PostgreSQL integration tests, repeats the booking suite with optimistic locking, builds the Docker image and checks health, authentication and trace IDs. Successful pushes to `main` publish that tested image to GitHub Container Registry with the commit SHA. The repository provides a local demo and a container image. There is no hosted production API.
 
-```bat
-mvnw.cmd test -Dtest=BookingHttpTest -Dflashbook.booking.strategy=PESSIMISTIC
-mvnw.cmd test -Dtest=BookingHttpTest -Dflashbook.booking.strategy=OPTIMISTIC
-```
-
-The [HTTP tests](src/test/java/com/flashbook/catalog/BookingHttpTest.java) create 100 distinct customer records and issue signed JWTs using the application issuer. A barrier releases 100 Java virtual threads targeting the same free seat with different keys. Each run checks the HTTP responses and the committed rows in PostgreSQL, then submits a simulated payment for the winner.
-
-| Local run on PostgreSQL 17.12 | 201 held | 409 seat unavailable | Other responses | Active claims |
-| --- | ---: | ---: | ---: | ---: |
-| Pessimistic seat locking | 1 | 99 | 0 | 1 |
-| Optimistic version check | 1 | 99 | 0 | 1 |
-
-### Compare performance
-
-The [paired benchmark](benchmarks/README.md) compares 100 customers targeting 1, 10 or 100 seats. Two local runs produced 3,552 verified holds and 6,048 expected conflicts across 9,600 measured requests. No duplicate active claims or unexpected errors were observed.
-
-Optimistic locking completed all 16 single-seat bursts sooner than pessimistic locking. The winner's median latency changed direction between runs. The report separates successful holds from total responses and includes p95, p99, per-wave CSV files, query plans and reproduction steps.
-
-**Read the implementation** — [BookingService](src/main/java/com/flashbook/booking/BookingService.java) owns the transaction. [SeatClaims](src/main/java/com/flashbook/booking/SeatClaims.java) orders seats and acquires each inventory row. [RequestReceipts](src/main/java/com/flashbook/shared/RequestReceipts.java) saves the original successful response in the same transaction. [HoldExpiry](src/main/java/com/flashbook/booking/HoldExpiry.java) periodically closes stale groups. A competing request can also reclaim an expired group immediately.
-
-Pessimistic mode selects inventory rows with `FOR UPDATE`. Optimistic mode reads their versions first and requires one successful conditional update per seat. Both modes share locks on customer, event, venue and physical seat eligibility, and both rely on PostgreSQL's partial unique index as the final guard. A failed group rolls back seat versions, claims, header and retry key together. Database locks end at commit. The five-minute reservation lives in the stored rows.
-
-## Try the database experiment
-
-Use a fresh, disposable PostgreSQL database with permission to install `btree_gist`. From the repository root, run the following commands with a configured PostgreSQL client.
-
-```sh
-createdb flashbook_lab
-psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/V1__flashbook.sql
-psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/checks.sql
-psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/race_fixture.sql
-```
-
-The checks roll back their sample rows. The last command commits a one-time fixture for the [two-session race](DATABASE_DESIGN.md#5-repeat-the-checks). Open two SQL sessions connected to `flashbook_lab` and follow the Session A and Session B steps there.
-
-In the two-connection test, the second transaction waited for A2. Once the first committed, PostgreSQL rejected the conflicting claim with SQLSTATE `23505`. Rolling back the second transaction freed A3. Only A1 and A2 remained claimed.
-
-## How a reservation works
-
-1. A physical seat can appear in multiple shows. The pair of event ID and seat ID identifies one inventory entry.
-2. A booking groups the selected seats in a single transaction. A partial unique index allows only one unreleased claim per event seat.
-3. Closing a booking releases its claims while preserving the original ticket prices and booking history.
-4. The API design uses idempotency keys for retries. A payment request returns `202 Accepted` while the charge is pending. Only a confirmed booking represents a ticket.
-
-## Project guide
-
-| Resource | What to look for |
-| --- | --- |
-| [Requirements](REQUIREMENTS.md) | Customer journeys, business rules and 12 acceptance scenarios |
-| [Database design](DATABASE_DESIGN.md) | ER diagram, constraints, expiry and the concurrency experiment |
-| [System design](SYSTEM_DESIGN.md) | Transaction boundaries, payment recovery and locking strategies |
-| [Operations](OPERATIONS.md) | Docker, request tracing, probes and GitHub Actions delivery |
-| [REST API](api/README.md) | Access rules, response codes and retry behavior |
-| [OpenAPI contract](api/openapi.json) · [HTTP examples](api/checkout.http) | Request and response models for the demo |
-
-## Next experiment
-
-Measure sustained traffic with overlapping multi-seat requests and capture database lock waits separately from connection pool wait time.
+[Requirements](REQUIREMENTS.md) · [Database design and ER diagram](DATABASE_DESIGN.md) · [System design](SYSTEM_DESIGN.md) · [All 23 API operations](api/README.md) · [Payment recovery](api/security-payments.md) · [Operations](OPERATIONS.md)

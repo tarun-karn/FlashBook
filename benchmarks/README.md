@@ -45,7 +45,7 @@ Early rejection is one possible explanation for lower tail latency. These timing
 
 ## How to reproduce
 
-Use the [local setup](../README.md#run-locally) with the Compose PostgreSQL service running and a configured `.env`. Run these commands from the repository root in Windows CMD. The first command creates the isolated database once. Adjust the port and local database user if needed.
+Use the [local setup](../DEVELOPMENT.md#run-locally) with the Compose PostgreSQL service running and a configured `.env`. Run these commands from the repository root in Windows CMD. The first command creates the isolated database once. Adjust the port and local database user if needed.
 
 ```bat
 docker compose exec -T postgres createdb -U flashbook flashbook_bench
@@ -56,6 +56,10 @@ mvnw.cmd -B -ntp test -Dtest=BookingBenchmark
 Look for six `BENCH` lines and one passing test. A skipped test means the URL guard did not match. The test requires the loopback address and database name shown above. Flyway and demo accounts remain in this dedicated database. The harness removes its own temporary users, inventory, holds and receipts.
 
 Each successful run replaces `target/booking-waves.csv` and `target/booking-samples.csv`. Save them before repeating. Samples contain the client number, round, workload, position, mode, status and elapsed nanoseconds. To recalculate p95, filter by seat count and strategy within one run, sort the 800 timings numerically and divide the 760th value by 1,000,000. Averaging the eight wave p95 values would answer a different question.
+
+### Rebuild the README graphs
+
+Run `node benchmarks/render.mjs` from the repository root to regenerate [results.svg](results.svg) from the two checked-in CSVs. This optional step uses Node's standard library. It checks seat counts, status counts and round coverage before rendering. The line chart uses each wave's final response time. The bar chart divides successful holds by the sum of measured wave durations for each run and strategy. The pooled latency percentiles above require the original per-request samples.
 
 ## What the benchmark measures
 

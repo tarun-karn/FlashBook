@@ -1,0 +1,103 @@
+# FlashBook development guide
+
+Use the [container quick start](README.md#run-the-container-demo) to run the application and database together. The commands below run Spring Boot directly on the host. Use one instance at a time since the two workflows share a database and issue process-local JWTs.
+
+## Run locally
+
+Use JDK 21 or 25 and Docker Compose with Linux containers. The Maven Wrapper downloads Maven and project dependencies on first use. Run the following from the project root in Windows CMD. On macOS or Linux use `./mvnw` instead of `mvnw.cmd`.
+
+1. For a new checkout, copy `.env.example` to `.env` and set a unique local `DB_PASSWORD` using letters and digits. If you already have a configured volume, keep its original credentials. Never commit `.env`.
+2. Start PostgreSQL and build the application.
+
+```bat
+docker compose up -d --wait
+mvnw.cmd clean package
+java -jar target\flashbook-0.0.1-SNAPSHOT.jar
+```
+
+3. Visit [the health endpoint](http://127.0.0.1:8080/actuator/health). Expect HTTP 200 with `"status":"UP"`. Stop the server with Ctrl+C before rebuilding the JAR. Use `docker compose stop` to pause PostgreSQL while keeping its data.
+
+## Run the event demo
+
+The default profile exposes health only. Set distinct random values for `DEMO_ADMIN_PASSWORD` and `DEMO_CUSTOMER_PASSWORD` in the ignored `.env` file. Use 12–72 ASCII letters and digits for each demo password. Keep this profile on loopback. The demo startup synchronizes password hashes for its two reserved accounts.
+
+Start the app with the following command instead of the default launch command.
+
+```bat
+java -jar target\flashbook-0.0.1-SNAPSHOT.jar --spring.profiles.active=demo
+```
+
+The demo seeds two accounts, one Delhi venue, two halls and ten physical seats per hall. In a second PowerShell window, run [the catalog walkthrough](api/catalog-demo.ps1) from the project root.
+
+```powershell
+.\api\catalog-demo.ps1
+```
+
+The script reads local tokens without printing them. It creates a draft, assigns two Gold seats and one Silver seat, publishes the show and fetches the seat map as a customer. It reuses a demo show with open sales on subsequent runs. See the [API guide](api/README.md) for the route list.
+
+### Reserve one seat and replay the same request
+
+```powershell
+.\api\hold-demo.ps1
+```
+
+Each run reserves one available seat, retries with the same key and checks that the booking ID and expiry match. The script reads the current booking afterwards. A new run uses a new key, so after three successful runs wait for the seats to expire. Holds last up to five minutes, capped at sales close.
+
+### Log in, pay and refund
+
+With the demo event published and at least one free seat, run the following in PowerShell. Each script signs in automatically and keeps the JWT in memory.
+
+```powershell
+.\api\payment-demo.ps1 -Cancel
+```
+
+The script reserves a seat, submits a payment twice with one key, checks that only one attempt exists, polls until confirmation, cancels and verifies the full refund. Omit `-Cancel` to retain the confirmed ticket. Read [the security and payment walkthrough](api/security-payments.md) for the transaction boundaries and failure scenarios.
+
+The local application connects to `127.0.0.1:5433/flashbook`. The database container listens on port 5432. The application JVM uses UTC before opening JDBC connections so the database session is independent of the host's local timezone. Keep the venue timezone for presentation.
+
+Maven copies only versioned SQL files from `db/` to the JAR's `db/migration` directory. Flyway records successful migrations in `flyway_schema_history`. For a new schema change add a new versioned file such as `db/V3__add_example.sql` and leave applied migrations intact. Hibernate is set to validate mappings as entities are added.
+
+## Run integration tests
+
+Without a test database URL the build checks migration packaging only. To run the HTTP, concurrency, billing and startup tests, create a separate empty database once in the local container and pass its URL in your test shell. The commands below assume the default DB user and port.
+
+```bat
+docker compose exec -T postgres createdb -U flashbook flashbook_test
+set "FLASHBOOK_TEST_DB_URL=jdbc:postgresql://127.0.0.1:5433/flashbook_test"
+mvnw.cmd test
+```
+
+The integration tests start the real application on a random port and check the migration record, seat and schedule indexes, UTC session and HTTP health. The separate SQL exercise below uses a different database to avoid mixing manual scripts with Flyway.
+
+### Reproduce the HTTP race
+
+With the test database URL set in the same CMD window, run each strategy separately.
+
+```bat
+mvnw.cmd test -Dtest=BookingHttpTest -Dflashbook.booking.strategy=PESSIMISTIC
+mvnw.cmd test -Dtest=BookingHttpTest -Dflashbook.booking.strategy=OPTIMISTIC
+```
+
+The [HTTP tests](src/test/java/com/flashbook/catalog/BookingHttpTest.java) create 100 distinct customer records and issue signed JWTs using the application issuer. A barrier releases 100 Java virtual threads targeting the same free seat with different keys. Each run checks the HTTP responses and the committed rows in PostgreSQL, then submits a simulated payment for the winner.
+
+| Local run on PostgreSQL 17.12 | 201 held | 409 seat unavailable | Other responses | Active claims |
+| --- | ---: | ---: | ---: | ---: |
+| Pessimistic seat locking | 1 | 99 | 0 | 1 |
+| Optimistic version check | 1 | 99 | 0 | 1 |
+
+For measured performance, use the [paired benchmark](benchmarks/README.md) in its own database. It runs separately from CI.
+
+## Try the database experiment
+
+Use a fresh, disposable PostgreSQL database with permission to install `btree_gist`. From the repository root, run the following commands with a configured PostgreSQL client.
+
+```sh
+createdb flashbook_lab
+psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/V1__flashbook.sql
+psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/checks.sql
+psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/race_fixture.sql
+```
+
+The checks roll back their sample rows. The last command commits a one-time fixture for the [two-session race](DATABASE_DESIGN.md#5-repeat-the-checks). Open two SQL sessions connected to `flashbook_lab` and follow the Session A and Session B steps there.
+
+In the two-connection test, the second transaction waited for A2. Once the first committed, PostgreSQL rejected the conflicting claim with SQLSTATE `23505`. Rolling back the second transaction freed A3. Only A1 and A2 remained claimed.
