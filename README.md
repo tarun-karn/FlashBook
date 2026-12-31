@@ -2,7 +2,7 @@
 
 FlashBook is a seat booking backend in development. It tackles a concrete concurrency problem. Two customers try to reserve **A1 + A2** and **A2 + A3** at the same time. One group should get both seats. The other should leave no partial reservation behind.
 
-**Current status** — The local demo supports event scheduling, inventory, publication, cancellation and seat availability. PostgreSQL arbitrates simultaneous attempts to publish overlapping shows. Customer checkout, payment processing and JWT authentication are still to come.
+**Current status** — The local demo supports event management, group seat holds, customer history and cancellation of confirmed bookings. Payment processing and JWT authentication are still to come. A hold alone never issues a ticket.
 
 ## Run locally
 
@@ -37,6 +37,14 @@ The demo seeds two accounts, one Delhi venue, two halls and ten physical seats p
 
 The script reads local tokens without printing them. It creates a draft, assigns two Gold seats and one Silver seat, publishes the show and fetches the seat map as a customer. It reuses the upcoming demo show on subsequent runs. See the [API guide](api/README.md) for the route list.
 
+### Reserve one seat and replay the same request
+
+```powershell
+.\api\hold-demo.ps1
+```
+
+Each run reserves one available seat, retries with the same key and checks that the booking ID and expiry match. The script reads the current booking afterwards. A new run uses a new key, so after three successful runs wait for the seats to expire. Holds last up to five minutes, capped at sales close.
+
 The local application connects to `127.0.0.1:5433/flashbook`. The container listens on port 5432. The application JVM uses UTC before opening JDBC connections so the database session is independent of the host's local timezone. Keep the venue timezone for presentation.
 
 Maven copies only versioned SQL files from `db/` to the JAR's `db/migration` directory. Flyway records successful migrations in `flyway_schema_history`. For a new schema change add a new versioned file such as `db/V2__add_example.sql` and leave V1 intact. Hibernate is set to validate mappings as entities are added.
@@ -52,6 +60,28 @@ mvnw.cmd test
 ```
 
 The integration tests start the real application on a random port and check the migration record, seat and schedule indexes, UTC session and HTTP health. The separate SQL exercise below uses a different database to avoid mixing manual scripts with Flyway.
+
+### Reproduce the HTTP race
+
+With the test database URL set in the same CMD window, run each strategy separately.
+
+```bat
+mvnw.cmd test -Dtest=BookingHttpTest -Dflashbook.booking.strategy=PESSIMISTIC
+mvnw.cmd test -Dtest=BookingHttpTest -Dflashbook.booking.strategy=OPTIMISTIC
+```
+
+The [HTTP tests](src/test/java/com/flashbook/catalog/BookingHttpTest.java) create 100 distinct customer records and test-only bearer identities. A barrier releases 100 Java virtual threads targeting the same free seat with different keys. Each run checks the HTTP responses and the committed rows in PostgreSQL.
+
+| Local run on PostgreSQL 17.12 | 201 held | 409 seat unavailable | Other responses | Active claims |
+| --- | ---: | ---: | ---: | ---: |
+| Pessimistic seat locking | 1 | 99 | 0 | 1 |
+| Optimistic version check | 1 | 99 | 0 | 1 |
+
+These results cover hold correctness under local contention. Requests share the application connection pool. They do not establish production throughput, payment correctness or a latency advantage for either strategy.
+
+**Read the implementation** — [BookingService](src/main/java/com/flashbook/booking/BookingService.java) owns the transaction. [SeatClaims](src/main/java/com/flashbook/booking/SeatClaims.java) orders seats and acquires each inventory row. [RequestReceipts](src/main/java/com/flashbook/shared/RequestReceipts.java) saves the original successful response in the same transaction. [HoldExpiry](src/main/java/com/flashbook/booking/HoldExpiry.java) periodically closes stale groups. A competing request can also reclaim an expired group immediately.
+
+Pessimistic mode selects inventory rows with `FOR UPDATE`. Optimistic mode reads their versions first and requires one successful conditional update per seat. Both modes share locks on customer, event, venue and physical seat eligibility, and both rely on PostgreSQL's partial unique index as the final guard. A failed group rolls back seat versions, claims, header and retry key together. Database locks end at commit. The five-minute reservation lives in the stored rows.
 
 ## Try the database experiment
 
@@ -87,6 +117,5 @@ In the two-connection test, the second transaction waited for A2. Once the first
 
 ## Next milestones
 
-- Implement atomic seat holds, expiry and idempotent retries.
 - Implement authenticated checkout with Spring Security, JWT and a simulated payment gateway.
 - Compare optimistic and pessimistic locking under the same workload. Report conflicts, unexpected errors, throughput and p95 latency alongside the final seat counts.
