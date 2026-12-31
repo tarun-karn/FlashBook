@@ -2,20 +2,51 @@
 
 FlashBook is a seat booking backend in development. It tackles a concrete concurrency problem. Two customers try to reserve **A1 + A2** and **A2 + A3** at the same time. One group should get both seats. The other should leave no partial reservation behind.
 
-**Current status** — The PostgreSQL schema and database checks are runnable. The Spring Boot service, payment simulator and HTTP load tests are planned. The OpenAPI file describes the intended interface.
+**Current status** — Spring Boot starts locally, Flyway manages the schema and Actuator exposes a health check. The OpenAPI file describes the planned booking APIs. Checkout, simulated payments and HTTP load tests are still to come.
+
+## Run locally
+
+Use JDK 21 or 25 and Docker Compose with Linux containers. The Maven Wrapper downloads Maven and project dependencies on first use. Run the following from the project root in Windows CMD. On macOS or Linux use `./mvnw` instead of `mvnw.cmd`.
+
+1. For a new checkout, copy `.env.example` to `.env` and set a unique local `DB_PASSWORD` using letters and digits. If you already have a configured volume, keep its original credentials. Never commit `.env`.
+2. Start PostgreSQL and build the application.
+
+```bat
+docker compose up -d --wait
+mvnw.cmd clean package
+java -jar target\flashbook-0.0.1-SNAPSHOT.jar
+```
+
+3. Visit [the health endpoint](http://127.0.0.1:8080/actuator/health). Expect HTTP 200 and `{"status":"UP"}`. Stop the server with Ctrl+C. Use `docker compose stop` to pause PostgreSQL while keeping its data.
+
+The local application connects to `127.0.0.1:5433/flashbook`. The container listens on port 5432. The application JVM uses UTC before opening JDBC connections so the database session is independent of the host's local timezone. Keep the venue timezone for presentation.
+
+Maven copies only versioned SQL files from `db/` to the JAR's `db/migration` directory. Flyway records successful migrations in `flyway_schema_history`. For a new schema change add a new versioned file such as `db/V2__add_example.sql` and leave V1 intact. Hibernate is set to validate mappings as entities are added.
+
+## Run integration tests
+
+The default build checks migration packaging. To run the PostgreSQL and HTTP startup checks, create a separate empty database once in the local container and pass its URL in your test shell. The commands below assume the default DB user and port.
+
+```bat
+docker compose exec -T postgres createdb -U flashbook flashbook_test
+set "FLASHBOOK_TEST_DB_URL=jdbc:postgresql://127.0.0.1:5433/flashbook_test"
+mvnw.cmd test
+```
+
+The integration tests start the real application on a random port and check the migration record, seat and schedule indexes, UTC session and HTTP health. The separate SQL exercise below uses a different database to avoid mixing manual scripts with Flyway.
 
 ## Try the database experiment
 
 Use a fresh, disposable PostgreSQL database with permission to install `btree_gist`. From the repository root, run the following commands with a configured PostgreSQL client.
 
 ```sh
-createdb flashbook_test
-psql -X -v ON_ERROR_STOP=1 -d flashbook_test -f db/V1__flashbook.sql
-psql -X -v ON_ERROR_STOP=1 -d flashbook_test -f db/checks.sql
-psql -X -v ON_ERROR_STOP=1 -d flashbook_test -f db/race_fixture.sql
+createdb flashbook_lab
+psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/V1__flashbook.sql
+psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/checks.sql
+psql -X -v ON_ERROR_STOP=1 -d flashbook_lab -f db/race_fixture.sql
 ```
 
-The checks roll back their sample rows. The last command commits a one-time fixture for the [two-session race](DATABASE_DESIGN.md#5-repeat-the-checks). Open two SQL sessions connected to `flashbook_test` and follow the Session A and Session B steps there.
+The checks roll back their sample rows. The last command commits a one-time fixture for the [two-session race](DATABASE_DESIGN.md#5-repeat-the-checks). Open two SQL sessions connected to `flashbook_lab` and follow the Session A and Session B steps there.
 
 In the two-connection test, the second transaction waited for A2. Once the first committed, PostgreSQL rejected the conflicting claim with SQLSTATE `23505`. Rolling back the second transaction freed A3. Only A1 and A2 remained claimed. This verifies database behavior for that scenario. Measuring performance under API load is a separate milestone.
 
@@ -38,6 +69,6 @@ In the two-connection test, the second transaction waited for A2. Once the first
 
 ## Next milestones
 
-- Connect Java and Spring Boot to PostgreSQL with Spring Data JPA and Flyway.
+- Implement event publishing and seat availability using the existing schema.
 - Implement authenticated checkout with Spring Security, JWT and a simulated payment gateway.
 - Compare optimistic and pessimistic locking under the same workload. Report conflicts, unexpected errors, throughput and p95 latency alongside the final seat counts.
