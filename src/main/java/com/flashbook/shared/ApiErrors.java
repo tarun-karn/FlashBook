@@ -3,7 +3,6 @@ package com.flashbook.shared;
 import java.net.URI;
 import java.sql.SQLException;
 import java.util.Locale;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -63,8 +62,8 @@ class ApiErrors {
     }
 
     private ResponseEntity<ProblemDetail> problem(int status, String code, String detail, Exception ex) {
-        var trace = UUID.randomUUID().toString();
-        if (ex != null) log.error("Request failed traceId={}", trace, ex);
+        var trace = RequestLog.traceId();
+        if (ex != null) log.error("Request failed code={} exception={}", code, ex.getClass().getName());
         var body = ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(status), detail);
         body.setType(URI.create("urn:flashbook:problem:" + code.toLowerCase(Locale.ROOT).replace('_','-')));
         body.setProperty("code", code);

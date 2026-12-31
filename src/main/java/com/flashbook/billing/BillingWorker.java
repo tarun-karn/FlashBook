@@ -48,7 +48,8 @@ public class BillingWorker {
             try {
                 action.accept(id);
             } catch (RuntimeException failure) {
-                log.warn("Billing work {} will be retried after its lease expires",id,failure);
+                log.warn("Billing work {} will be retried after its lease expires exception={}",
+                        id, failure.getClass().getName());
             }
         }
     }
