@@ -143,7 +143,7 @@ In the two-connection test, the second transaction waited for A2. Once the first
 | [System design](SYSTEM_DESIGN.md) | Transaction boundaries, payment recovery and locking strategies |
 | [Operations](OPERATIONS.md) | Docker, request tracing, probes and GitHub Actions delivery |
 | [REST API](api/README.md) | Access rules, response codes and retry behavior |
-| [OpenAPI contract](api/openapi.json) · [HTTP examples](api/checkout.http) | Request and response models for the planned service |
+| [OpenAPI contract](api/openapi.json) · [HTTP examples](api/checkout.http) | Request and response models for the demo |
 
 ## Next experiment
 

@@ -3,12 +3,16 @@
   "info": {
     "title": "FlashBook REST API",
     "version": "1.0.0",
-    "description": "Phase 3 design. All money is INR paise. Timestamps are RFC 3339 instants. Positive IDs describe the API, not negative SQL test fixtures. Sensitive values shown in examples are placeholders."
+    "description": "All money is in INR paise. Timestamps are RFC 3339 instants. IDs are positive integers. Sensitive values shown in examples are placeholders."
   },
   "servers": [
     {
-      "url": "http://localhost:8080/api/v1",
-      "description": "Planned local demo"
+      "url": "http://127.0.0.1:8081/api/v1",
+      "description": "Docker Compose demo"
+    },
+    {
+      "url": "http://127.0.0.1:8080/api/v1",
+      "description": "Local Java demo"
     }
   ],
   "security": [
