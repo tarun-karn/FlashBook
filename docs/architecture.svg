@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 464" role="img" aria-labelledby="title desc">
+  <title id="title">FlashBook application architecture</title>
+  <desc id="desc">REST clients pass through Spring Security to the catalog, booking and payment modules in one Spring Boot application. The modules and a scheduled billing worker share PostgreSQL. The worker calls an in-process simulator with its own ledger in the same database.</desc>
+  <defs>
+    <style>
+      text { font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; fill:#f4f8ff; font-size:21px; font-weight:650 }
+      .note { fill:#b9cbe0; font-size:17px; font-weight:400 }
+      .cap { fill:#91aac5; font-size:15px; letter-spacing:1.8px; font-weight:700 }
+      .box { fill:#192c43; stroke:#3b5673; stroke-width:1.5 }
+      .sync,.async { fill:none; stroke:#8eb6ff; stroke-width:2.3 }
+      .async { stroke:#5de3be; stroke-dasharray:5 4 }
+      .mint { fill:#69e6c2 }
+    </style>
+    <marker id="blue" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#8eb6ff"/></marker>
+    <marker id="green" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#5de3be"/></marker>
+  </defs>
+  <rect width="1040" height="464" rx="20" fill="#0c1728"/>
+  <text class="cap" x="25" y="41">CLIENTS</text>
+  <text class="cap" x="212" y="41">SPRING BOOT  /  ONE APPLICATION</text>
+  <text class="cap" x="798" y="41">STORAGE</text>
+  <rect x="200" y="62" width="557" height="377" rx="18" fill="#101f33" stroke="#374e69" stroke-dasharray="6 5"/>
+  <rect class="box" x="24" y="146" width="139" height="130" rx="13"/>
+  <path d="M44 169h70a8 8 0 0 0 0 16v10H44v-10a8 8 0 0 0 0-16Z" fill="#8eb6ff"/>
+  <path d="M91 170v24" stroke="#192c43" stroke-width="2" stroke-dasharray="4 3"/>
+  <text x="40" y="225">REST API</text>
+  <text x="40" y="252" class="note">User / admin</text>
+  <path class="sync" d="M164 211H218" marker-end="url(#blue)"/>
+  <rect class="box" x="221" y="146" width="166" height="130" rx="13"/>
+  <text x="238" y="181">Security</text>
+  <text class="note" x="238" y="213">JWT validation</text>
+  <text class="note" x="238" y="241">Role checks</text>
+  <path class="sync" d="M387 211H440" marker-end="url(#blue)"/>
+  <path class="sync" d="M415 211V301H440" marker-end="url(#blue)"/>
+  <path class="sync" d="M415 211V121H440" marker-end="url(#blue)"/>
+  <rect class="box" x="444" y="82" width="292" height="78" rx="12"/>
+  <text x="463" y="114">Catalog</text>
+  <text class="note" x="463" y="141">Events, inventory and pricing</text>
+  <rect x="444" y="172" width="292" height="78" rx="12" fill="#1c3658" stroke="#81adff" stroke-width="1.8"/>
+  <text x="463" y="204">Booking</text>
+  <text class="note" x="463" y="231">Seat locks and retry receipts</text>
+  <rect class="box" x="444" y="262" width="292" height="78" rx="12"/>
+  <text x="463" y="294">Payments</text>
+  <text class="note" x="463" y="321">Queue a payment attempt</text>
+  <path class="sync" d="M736 121H794" marker-end="url(#blue)"/>
+  <path class="sync" d="M736 211H794" marker-end="url(#blue)"/>
+  <path class="sync" d="M736 301H794" marker-end="url(#blue)"/>
+  <rect x="444" y="352" width="292" height="68" rx="12" fill="#103636" stroke="#368677"/>
+  <text x="463" y="380" class="mint">Billing worker</text>
+  <text class="note" x="463" y="405">Settle charges and refunds</text>
+  <rect x="221" y="352" width="166" height="68" rx="12" fill="#103636" stroke="#368677"/>
+  <text x="238" y="380" class="mint">Simulator</text>
+  <text class="note" x="238" y="405">Local ledger</text>
+  <path class="async" d="M444 386H390" marker-end="url(#green)"/>
+  <path class="async" d="M736 386H794" marker-end="url(#green)"/>
+  <rect x="798" y="82" width="218" height="338" rx="15" fill="#15283e" stroke="#47688f" stroke-width="1.5"/>
+  <g fill="#214571" stroke="#91bbff" stroke-width="2">
+    <path d="M820 117v30a25 8 0 0 0 50 0v-30"/>
+    <ellipse cx="845" cy="117" rx="25" ry="8"/>
+    <path d="M820 132a25 8 0 0 0 50 0" fill="none"/>
+  </g>
+  <text x="817" y="192">PostgreSQL 17</text>
+  <path stroke="#43607c" d="M817 211H996"/>
+  <text class="note" x="817" y="242">Users and events</text>
+  <text class="note" x="817" y="271">Active seat claims</text>
+  <text class="note" x="817" y="300">Idempotency keys</text>
+  <text class="note" x="817" y="329">Billing queue</text>
+  <text class="note" x="817" y="358">Simulator ledger</text>
+  <text class="cap" x="817" y="397">FLYWAY SCHEMA</text>
+  <path class="sync" d="M26 333H61"/>
+  <text class="note" x="26" y="359">HTTP request</text>
+  <path class="async" d="M26 387H61"/>
+  <text class="note" x="26" y="413">Async work</text>
+</svg>

@@ -2,6 +2,8 @@
 *.java text eol=lf
 *.sql text eol=lf
 *.md text eol=lf
+*.svg text eol=lf
+*.mjs text eol=lf
 *.json text eol=lf
 *.http text eol=lf
 *.sh text eol=lf
